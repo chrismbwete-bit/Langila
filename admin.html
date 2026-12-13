@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Administration · Translet Kinois</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#0d0d0d;--card:#181818;--tx:#f5f1e6;--mu:#a39b86;--pr:#c99a06;--pt:#0d0d0d;--bd:#2c2a24;--rd:#e02424;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,sans-serif}
+.w{max-width:900px;margin:0 auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+input,select,textarea{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:9px;width:100%}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:8px 12px;background:var(--bd);color:var(--tx)}
+button.p{background:var(--pr);color:var(--pt);font-weight:600}button.d{color:var(--rd)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sp{justify-content:space-between}
+.mu{color:var(--mu);font-size:13px}.hide{display:none!important}
+.st{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px}.st div{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px}.st b{font-size:24px;display:block}
+.tabs button{flex:1}.tabs button.a{background:var(--pr);color:var(--pt)}
+.it{padding:10px 0;border-bottom:1px solid var(--bd)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#e53935;margin-right:6px}.dot.on{background:#2ecc71}
+.tag{background:var(--bd);border-radius:8px;padding:1px 8px;font-size:12px}
+h2{border-bottom:3px solid var(--rd);padding-bottom:4px}
+</style>
+</head>
+<body><div class="w">
+<div id="login" class="card" style="max-width:380px;margin:60px auto"><h2 style="margin-top:0">Administration</h2>
+<input id="le" placeholder="E-mail administrateur" style="margin-bottom:8px"><input id="lp" type="password" placeholder="Mot de passe" style="margin-bottom:10px">
+<button class="p" id="lb" style="width:100%">Se connecter</button><div class="mu" id="lm" style="margin-top:8px"></div></div>
+
+<div id="adm" class="hide">
+ <div class="row sp"><h2 style="margin:6px 0">Translet Kinois · Admin</h2><div class="row"><span class="mu" id="who"></span><button id="rf">↻ Actualiser</button><button id="lo">Déconnexion</button></div></div>
+ <div class="st"><div><b id="s1">–</b><span class="mu">Utilisateurs</span></div><div><b id="s2">–</b><span class="mu">En ligne</span></div><div><b id="s3">–</b><span class="mu">Bugs ouverts</span></div><div><b id="s4">–</b><span class="mu">Langues ajoutées</span></div></div>
+ <div class="row tabs card" style="padding:8px"><button data-t="u" class="a">Utilisateurs</button><button data-t="b">Bugs</button><button data-t="l">Langues</button></div>
+ <div class="card" id="t-u"><input id="uq" placeholder="Rechercher un utilisateur…" style="margin-bottom:6px"><div id="ul"></div></div>
+ <div class="card hide" id="t-b"><select id="bf" style="margin-bottom:6px"><option value="open">Ouverts</option><option value="done">Résolus</option><option value="all">Tous</option></select><div id="bl"></div></div>
+ <div class="card hide" id="t-l">
+  <b>Ajouter une langue</b>
+  <div class="row" style="margin:8px 0"><input id="lc" placeholder="Code (ex. tsh)" style="flex:1;min-width:110px" maxlength="8"><input id="ln" placeholder="Nom affiché (ex. Tshiluba)" style="flex:2;min-width:160px"></div>
+  <div class="row" style="margin-bottom:8px"><input id="la" placeholder="Nom pour l'IA (facultatif)" style="flex:2;min-width:160px"><input id="ls" placeholder="Code vocal (ex. sw-KE, facultatif)" style="flex:1;min-width:140px"></div>
+  <button class="p" id="lsv">Ajouter / mettre à jour</button><div class="mu" id="lmsg"></div>
+  <p class="mu">Les nouvelles langues apparaissent dans l'application au prochain chargement. Le code vocal n'active la dictée que si le navigateur gère cette langue.</p>
+  <div id="ll"></div>
+ </div>
+</div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const sb=supabase.createClient("https://mifbkqeoeoeusejmgcrk.supabase.co","sb_publishable_znrEnsO2YyzxsR5gBGrObQ_IAuOo05E");
+const g=id=>document.getElementById(id);
+function h(t,p,...k){const e=document.createElement(t);Object.assign(e,p||{});for(const x of k)e.append(x);return e}
+const list=async c=>{const{data,error}=await sb.from("kv").select("id,data").eq("collection",c);if(error)throw error;return data||[]};
+const fmt=t=>t?new Date(t).toLocaleString("fr-FR"):"–";
+let users=[],bugs=[],langs=[],confirmId="";
+
+async function enter(){
+ const{data:{user}}=await sb.auth.getUser();if(!user)return;
+ const{data}=await sb.from("kv").select("id").eq("collection","admins").eq("id",user.id).maybeSingle();
+ if(!data){g("lm").textContent="Accès refusé : ce compte n’est pas administrateur.";await sb.auth.signOut();return}
+ g("login").classList.add("hide");g("adm").classList.remove("hide");g("who").textContent=user.email;load();
+}
+g("lb").onclick=async()=>{
+ const{error}=await sb.auth.signInWithPassword({email:g("le").value.trim(),password:g("lp").value});
+ if(error){g("lm").textContent=error.message;return}enter();
+};
+g("lo").onclick=()=>sb.auth.signOut().then(()=>location.reload());
+g("rf").onclick=load;
+sb.auth.getSession().then(({data})=>{if(data.session)enter()});
+
+async function load(){
+ try{[users,bugs,langs]=await Promise.all([list("profiles"),list("bugs"),list("languages")])}catch(e){alert("Erreur de chargement : "+e.message);return}
+ users.sort((a,b)=>(b.data.seen||0)-(a.data.seen||0));bugs.sort((a,b)=>(b.data.ts||0)-(a.data.ts||0));
+ g("s1").textContent=users.length;g("s2").textContent=users.filter(u=>Date.now()-(u.data.seen||0)<75000).length;
+ g("s3").textContent=bugs.filter(b=>b.data.status!=="done").length;g("s4").textContent=langs.length;
+ drawU();drawB();drawL();
+}
+function del(c,id,btn){
+ if(confirmId!==c+id){confirmId=c+id;btn.textContent="Confirmer ?";return}
+ confirmId="";sb.from("kv").delete().eq("collection",c).eq("id",id).then(r=>{if(r.error)alert(r.error.message);load()});
+}
+function drawU(){
+ const q=g("uq").value.toLowerCase(),box=g("ul");box.textContent="";
+ for(const u of users.filter(u=>((u.data.pseudo||"")+(u.data.dname||"")).toLowerCase().includes(q))){
+  const d=u.data,on=Date.now()-(d.seen||0)<75000;
+  const b=h("button",{className:"d",textContent:"Supprimer le profil"});b.onclick=()=>del("profiles",u.id,b);
+  box.append(h("div",{className:"it row sp"},h("div",{},h("span",{className:"dot"+(on?" on":"")}),h("b",{textContent:(d.dname||d.pseudo||"?")+" "}),h("span",{className:"mu",textContent:"@"+(d.pseudo||"")+" · "+(d.lang||"?")}),h("div",{className:"mu",textContent:"Vu : "+fmt(d.seen)+" · id "+u.id.slice(0,8)})),b));
+ }
+ if(!box.children.length)box.append(h("div",{className:"mu",textContent:"Aucun utilisateur."}));
+}
+g("uq").oninput=drawU;
+function drawB(){
+ const f=g("bf").value,box=g("bl");box.textContent="";
+ for(const b of bugs.filter(b=>f==="all"||(f==="done")===(b.data.status==="done"))){
+  const d=b.data,done=d.status==="done";
+  const st=h("button",{textContent:done?"Rouvrir":"✓ Résolu"});st.onclick=async()=>{await sb.from("kv").upsert({collection:"bugs",id:b.id,data:{...d,status:done?"open":"done"}});load()};
+  const x=h("button",{className:"d",textContent:"Supprimer"});x.onclick=()=>del("bugs",b.id,x);
+  box.append(h("div",{className:"it"},h("div",{className:"row sp"},h("span",{className:"mu",textContent:fmt(d.ts)+" · @"+(d.pseudo||"anonyme")}),h("span",{className:"tag",textContent:done?"résolu":"ouvert"})),h("div",{textContent:d.msg||"",style:"white-space:pre-wrap;margin:4px 0"}),h("div",{className:"mu",textContent:d.ua||""}),h("div",{className:"row",style:"margin-top:6px"},st,x)));
+ }
+ if(!box.children.length)box.append(h("div",{className:"mu",textContent:"Aucun bug dans cette vue."}));
+}
+g("bf").onchange=drawB;
+function drawL(){
+ const box=g("ll");box.textContent="";
+ for(const l of langs){const d=l.data,x=h("button",{className:"d",textContent:"Retirer"});x.onclick=()=>del("languages",l.id,x);
+  box.append(h("div",{className:"it row sp"},h("div",{},h("b",{textContent:d.name+" "}),h("span",{className:"tag",textContent:d.code}),h("div",{className:"mu",textContent:"IA : "+(d.ai||d.name)+" · voix : "+(d.speech||"non")})),x))}
+ if(!box.children.length)box.append(h("div",{className:"mu",textContent:"Aucune langue ajoutée (les 5 de base sont intégrées)."}));
+}
+g("lsv").onclick=async()=>{
+ const code=g("lc").value.trim().toLowerCase().replace(/[^a-z0-9-]/g,""),name=g("ln").value.trim();
+ if(!code||!name){g("lmsg").textContent="Code et nom obligatoires.";return}
+ const{error}=await sb.from("kv").upsert({collection:"languages",id:code,data:{code,name,ai:g("la").value.trim()||name,speech:g("ls").value.trim()}});
+ g("lmsg").textContent=error?error.message:"Langue enregistrée.";if(!error){["lc","ln","la","ls"].forEach(i=>g(i).value="");load()}
+};
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
+ document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("a",x===b));
+ for(const t of["u","b","l"])g("t-"+t).classList.toggle("hide",t!==b.dataset.t);
+});
+</script>
+</body>
+</html>

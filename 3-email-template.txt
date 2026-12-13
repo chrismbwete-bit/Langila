@@ -1,0 +1,13 @@
+Supabase > Authentication > Emails > Templates > "Magic Link"
+(c'est ce modèle qui est utilisé pour envoyer le code de récupération)
+
+Objet : Votre code Translet Kinois
+
+Corps (HTML) :
+<h2>Translet Kinois</h2>
+<p>Votre code pour récupérer votre compte :</p>
+<h1 style="letter-spacing:6px">{{ .Token }}</h1>
+<p>Il expire dans 1 heure. Si vous n'avez rien demandé, ignorez ce message.</p>
+
+Important : le modèle doit contenir {{ .Token }}, sinon l'e-mail ne contiendra pas le code.
+Longueur du code : Authentication > Providers > Email > "Email OTP Length" (minimum 6).
