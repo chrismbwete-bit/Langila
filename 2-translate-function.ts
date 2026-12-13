@@ -23,7 +23,7 @@ Deno.serve(async (req) => {
     // L'appelant doit être un utilisateur connecté (compte ou connexion anonyme)
     const auth = req.headers.get("Authorization") ?? "";
     const u = await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/user`, {
-      headers: { Authorization: auth, apikey: Deno.env.get("SUPABASE_ANON_KEY")! },
+      headers: { Authorization: auth, apikey: req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "" },
     });
     if (!auth || !u.ok) return json({ error: "non connecté" }, 401);
 
@@ -37,7 +37,6 @@ Deno.serve(async (req) => {
       },
       body: JSON.stringify({
         model: "claude-sonnet-5-5",
-        temperature: 0,
         max_tokens: 1000,
         messages: [{ role: "user", content: String(prompt).slice(0, 8000) }],
       }),
