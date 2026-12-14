@@ -81,7 +81,9 @@ header{border-bottom:3px solid var(--rd);margin-bottom:10px}nav{border-top:2px s
   <div class="card">
    <div class="row"><button id="back">←</button><span id="rav"></span><div style="flex:1"><b id="peer"></b><div class="mu" id="peerl"></div></div></div>
    <div class="msgs" id="msgs" style="margin-top:10px"></div>
+   <div class="mu" style="margin-top:6px">↩ Touchez un message pour y répondre.</div>
    <div class="row rb hide" id="recbar"><span style="color:var(--rd)">●</span><b id="tm">0:00</b><div class="wave"><i></i><i></i><i></i><i></i><i></i></div><span style="flex:1"></span><button id="rcx">✕ Annuler</button><button class="p" id="rok">➤ Envoyer</button></div>
+   <div id="rbar" class="row hide" style="margin-top:10px;padding:6px 10px;border-left:3px solid var(--pr);background:var(--bd);border-radius:8px"><div id="rtxt" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div><button id="rx" aria-label="Annuler la réponse">✕</button></div>
    <div class="row" style="margin-top:10px"><label class="mu" style="margin:0;flex:1">Je parle en<select id="sl"></select></label><span style="padding-top:18px">→</span><label class="mu" style="margin:0;flex:1">Envoyer en<select id="tl"></select></label></div>
    <div class="row" style="margin-top:10px"><input type="text" id="txt" placeholder="Message…"><button id="att" aria-label="Joindre">📎</button><button id="vmic" aria-label="Enregistrer">🎤</button><button class="p" id="send">Envoyer</button></div>
    <div id="attm" class="row hide" style="margin-top:8px"><button id="aph">📷 Photo</button><button id="afl">📁 Fichier</button><button id="act">👤 Contact</button><input type="file" id="fin" class="hide"></div>
@@ -145,8 +147,7 @@ $("tl").add(new Option("Auto (langue du destinataire)","auto"));for(const k in L
  try{db=await claude.use("db")}catch(e){}
  try{user=await claude.use("user");uid=user?await user.id():null}catch(e){}
  if(!sample)$("stat").textContent="La traduction n’est pas disponible dans cette vue.";
- try{isAdm=!!user&&!!(await user.isOwner()||(user.canEdit?await user.canEdit():false))}catch(e){}
- if(isAdm&&db)adminInit();
+
  if(db&&uid){db.collection("languages").onSnapshot(sn=>addLangs(sn.docs.map(d=>d.data())));loadProfile()}else showGuest();
 })();
 function showGuest(){$("msguest").classList.toggle("hide",!!prof);$("mslist").classList.toggle("hide",!prof)}
@@ -326,7 +327,7 @@ function headRoom(p){
  $("rav").textContent="";$("rav").append(avatar(p,"sm"));
 }
 function openRoom(p){
- headRoom(p);openAt=Date.now();pend=[];$("sl").value=prof.lang;$("tl").value="auto";syncMode();
+ headRoom(p);openAt=Date.now();pend=[];$("sl").value=prof.lang;$("tl").value="auto";syncMode();replyTo=null;$("rbar").classList.add("hide");
  peerSeen=0;myRead=0;if(unsubReads)unsubReads();
  unsubReads=db.collection("reads/"+pair(uid,p.id)+"/by").onSnapshot(sn=>{let mx=0;for(const d of sn.docs)if(d.id!==uid)mx=Math.max(mx,(d.data()||{}).ts||0);peerSeen=mx;drawMsgs()});
  $("mslist").classList.add("hide");$("room").classList.remove("hide");$("msgs").textContent="";
@@ -341,12 +342,12 @@ function drawMsgs(){
  const box=$("msgs");box.textContent="";
  const hid=new Set(JSON.parse(lg("tk_hid")||"[]"));const all=curList.concat(pend).filter(m=>!hid.has(m.id));
  for(const m of all){
-  const mine=m.from===uid,d=document.createElement("div");d.className="b"+(mine?" me":"");
+  const mine=m.from===uid,d=document.createElement("div");d.className="b"+(mine?" me":"");d.dataset.mid=m.id;if(!m.pending)d.onclick=ev=>{if(ev.target.closest("button,a,img,audio,input"))return;setReply(m)};
   const main=document.createElement("div"),sub=document.createElement("small");
   const tgt=m.target_lang||m.lang,src=m.source_lang||m.lang,tx=m.translated||m.text,needT=!mine&&!!m.text&&tgt!==prof.lang;
   if(mine&&!m.pending&&tgt!==src)sub.textContent="Envoyé en "+L[tgt][0]+" : "+tx;
   if(!mine&&!needT&&tgt!==src)sub.textContent="Original ("+L[src][0]+") : "+m.text;
-  main.textContent=needT?"Traduction…":(m.voice?"🎤 ":"")+((mine?m.text:tx)||(m.direct?"Message vocal":""));d.append(main);
+  main.textContent=needT?"Traduction…":(m.voice?"🎤 ":"")+((mine?m.text:tx)||(m.direct?"Message vocal":""));d.append(quoteEl(m));d.append(main);
   const acts=document.createElement("div");acts.style.marginTop="4px";
   if(needT){
    tr(tx,tgt,prof.lang).then(x=>{main.textContent=x;sub.textContent="Original ("+L[src][0]+") : "+m.text;
@@ -367,7 +368,7 @@ function drawMsgs(){
 async function sendMsg(text,voice,audio,dur,x){
  if((!text.trim()&&!x)||!peer)return;
  const sl=$("sl").value,tl=$("tl").value==="auto"?(peer.lang||"fr"):$("tl").value;
- const m={from:uid,text:text.trim(),lang:sl,source_lang:sl,target_lang:tl,translated:text.trim(),voice:!!voice,ts:Date.now()};if(audio){m.audio=audio;m.dur=dur;m.hasAudio=true}if(x)Object.assign(m,x);
+ const m={from:uid,text:text.trim(),lang:sl,source_lang:sl,target_lang:tl,translated:text.trim(),voice:!!voice,ts:Date.now()};if(audio){m.audio=audio;m.dur=dur;m.hasAudio=true}if(x)Object.assign(m,x);if(replyTo){m.replyTo=replyTo;replyTo=null;$("rbar").classList.add("hide")}
  const pm={...m,pending:true,id:"p"+m.ts};pend.push(pm);drawMsgs();
  try{
   if(m.text&&sl!==tl)m.translated=await tr(m.text,sl,tl);
@@ -426,68 +427,6 @@ $("bugbtn").onclick=async()=>{
  try{await db.collection("bugs").add({uid,pseudo:prof?prof.pseudo:"",msg:m.slice(0,1000),ua:navigator.userAgent.slice(0,200),ts:Date.now(),status:"open"});$("bugtxt").value="";$("bugst").textContent="Merci, signalement envoyé."}
  catch(e){$("bugst").textContent="Envoi impossible."}
 };
-
-/* ---- administration (visible seulement pour l’administrateur) ---- */
-let isAdm=false,aU=[],aB=[],aL=[],aConf="";
-const afmt=t=>t?new Date(t).toLocaleString("fr-FR"):"–";
-function ah(t,p,...k){const e=document.createElement(t);Object.assign(e,p||{});for(const x of k)e.append(x);return e}
-function adminInit(){
- const sec=document.createElement("section");sec.id="tab-ad";sec.className="hide";
- sec.innerHTML=`<div class="card"><b>Administration</b>
- <div class="row" style="margin-top:8px"><div style="flex:1"><b id="as1">–</b><div class="mu">Utilisateurs</div></div><div style="flex:1"><b id="as2">–</b><div class="mu">En ligne</div></div><div style="flex:1"><b id="as3">–</b><div class="mu">Bugs ouverts</div></div><div style="flex:1"><b id="as4">–</b><div class="mu">Langues</div></div></div></div>
- <div class="row card" style="padding:8px"><button class="p" data-a="u" style="flex:1">Utilisateurs</button><button data-a="b" style="flex:1">Bugs</button><button data-a="l" style="flex:1">Langues</button></div>
- <div class="card" id="ad-u"><input type="search" id="aq" placeholder="Rechercher un utilisateur…"><div id="aul"></div></div>
- <div class="card hide" id="ad-b"><select id="abf"><option value="open">Ouverts</option><option value="done">Résolus</option><option value="all">Tous</option></select><div id="abl"></div></div>
- <div class="card hide" id="ad-l"><b>Ajouter une langue</b>
- <input type="text" id="alc" placeholder="Code (ex. tsh)" maxlength="8" style="margin-top:8px">
- <input type="text" id="aln" placeholder="Nom affiché (ex. Tshiluba)" style="margin-top:8px">
- <input type="text" id="ala" placeholder="Nom pour l’IA (facultatif)" style="margin-top:8px">
- <input type="text" id="als" placeholder="Code vocal, ex. sw-KE (facultatif)" style="margin-top:8px">
- <button class="p" id="alsv" style="width:100%;margin-top:8px">Ajouter / mettre à jour</button><div class="mu" id="alm"></div><div id="all"></div></div>`;
- $("app").append(sec);
- const nb=ah("button",{innerHTML:"🛠<br>Admin"});nb.dataset.t="ad";nb.onclick=()=>go("ad");document.querySelector("nav").append(nb);
- sec.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{
-  sec.querySelectorAll("[data-a]").forEach(x=>x.classList.toggle("p",x===b));
-  for(const t of["u","b","l"])$("ad-"+t).classList.toggle("hide",t!==b.dataset.a);
- });
- db.collection("profiles").onSnapshot(s=>{aU=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.seen||0)-(a.seen||0));aDraw()});
- db.collection("bugs").onSnapshot(s=>{aB=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.ts||0)-(a.ts||0));aDraw()});
- db.collection("languages").onSnapshot(s=>{aL=s.docs.map(d=>({id:d.id,...d.data()}));aDraw()});
- $("aq").oninput=aDraw;$("abf").onchange=aDraw;
- $("alsv").onclick=async()=>{
-  const code=$("alc").value.trim().toLowerCase().replace(/[^a-z0-9-]/g,""),name=$("aln").value.trim();
-  if(!code||!name){$("alm").textContent="Code et nom obligatoires.";return}
-  try{await db.collection("languages").doc(code).set({code,name,ai:$("ala").value.trim()||name,speech:$("als").value.trim()});
-   $("alm").textContent="Langue enregistrée.";["alc","aln","ala","als"].forEach(i=>$(i).value="")}
-  catch(e){$("alm").textContent="Action refusée : réservée à l’administrateur."}
- };
-}
-function aDel(c,id,btn){
- if(aConf!==c+id){aConf=c+id;btn.textContent="Confirmer ?";return}
- aConf="";db.collection(c).doc(id).delete().catch(()=>alert("Action refusée."));
-}
-function aDraw(){
- if(!$("as1"))return;
- $("as1").textContent=aU.length;$("as2").textContent=aU.filter(u=>online(u)).length;
- $("as3").textContent=aB.filter(b=>b.status!=="done").length;$("as4").textContent=aL.length;
- const q=$("aq").value.toLowerCase(),ul=$("aul");ul.textContent="";
- for(const u of aU.filter(u=>((u.pseudo||"")+(u.dname||"")).toLowerCase().includes(q))){
-  const x=ah("button",{textContent:"Supprimer",style:"color:var(--rd)"});x.onclick=()=>aDel("profiles",u.id,x);
-  ul.append(ah("div",{className:"ct",style:"cursor:default"},dotEl(u),ah("div",{className:"mid"},ah("b",{textContent:u.dname||u.pseudo||"?"}),ah("div",{className:"mu",textContent:"@"+(u.pseudo||"")+" · "+((L[u.lang]||["?"])[0])+" · vu "+afmt(u.seen)})),x));
- }
- if(!ul.children.length)ul.append(ah("div",{className:"mu",textContent:"Aucun utilisateur."}));
- const f=$("abf").value,bl=$("abl");bl.textContent="";
- for(const b of aB.filter(b=>f==="all"||(f==="done")===(b.status==="done"))){
-  const done=b.status==="done";
-  const st=ah("button",{textContent:done?"Rouvrir":"✓ Résolu"});st.onclick=()=>db.collection("bugs").doc(b.id).update({status:done?"open":"done"}).catch(()=>alert("Action refusée."));
-  const x=ah("button",{textContent:"Supprimer",style:"color:var(--rd)"});x.onclick=()=>aDel("bugs",b.id,x);
-  bl.append(ah("div",{className:"ct",style:"cursor:default;display:block"},ah("div",{className:"mu",textContent:afmt(b.ts)+" · @"+(b.pseudo||"anonyme")+" · "+(done?"résolu":"ouvert")}),ah("div",{textContent:b.msg||"",style:"white-space:pre-wrap;margin:4px 0"}),ah("div",{className:"mu",textContent:b.ua||""}),ah("div",{className:"row",style:"margin-top:6px"},st,x)));
- }
- if(!bl.children.length)bl.append(ah("div",{className:"mu",textContent:"Aucun bug dans cette vue."}));
- const ll=$("all");ll.textContent="";
- for(const l of aL){const x=ah("button",{textContent:"Retirer",style:"color:var(--rd)"});x.onclick=()=>aDel("languages",l.id,x);
-  ll.append(ah("div",{className:"ct",style:"cursor:default"},ah("div",{className:"mid"},ah("b",{textContent:l.name+" ("+l.code+")"}),ah("div",{className:"mu",textContent:"IA : "+(l.ai||l.name)+" · voix : "+(l.speech||"non")})),x))}
-}
 
 /* ---- alerte de réception + suppression de messages ---- */
 let actx=null;
@@ -620,6 +559,28 @@ $("stclr").onclick=async()=>{
 };
 stInfo();
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+
+/* ---- réponse à un message ---- */
+let replyTo=null;
+function setReply(m){
+ const inMine=m.from!==uid&&m.target_lang===prof.lang&&m.translated;
+ const txt=(inMine?m.translated:(m.text||"")).slice(0,120);
+ replyTo={id:m.id,from:m.from,text:txt,lang:inMine?prof.lang:(m.source_lang||m.lang),kind:m.kind||(m.direct&&!m.text?"voice":"")};
+ const r=$("rtxt");r.textContent="";const b=document.createElement("b");b.textContent=(m.from===uid?"Vous":(peer.dname||peer.pseudo))+" ";
+ r.append("↩ ",b,txt||KL[replyTo.kind]||"");$("rbar").classList.remove("hide");$("txt").focus();
+}
+$("rx").onclick=()=>{replyTo=null;$("rbar").classList.add("hide")};
+function quoteEl(m){
+ const f=document.createDocumentFragment();if(!m.replyTo)return f;const r=m.replyTo;
+ const q=document.createElement("div");q.style.cssText="border-left:3px solid var(--pr);padding:4px 8px;margin-bottom:6px;background:#0002;border-radius:6px;cursor:pointer;font-size:13px";
+ const who=document.createElement("b");who.textContent=r.from===uid?"Vous":((peer&&(peer.dname||peer.pseudo))||"Contact");
+ const t=document.createElement("div");t.style.cssText="white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
+ if(!r.text)t.textContent=KL[r.kind]||"";
+ else{t.textContent=r.text;if(r.lang&&r.lang!==prof.lang)tr(r.text,r.lang,prof.lang).then(x=>{t.textContent=x}).catch(()=>{})}
+ q.onclick=ev=>{ev.stopPropagation();const el=[...document.querySelectorAll("#msgs [data-mid]")].find(x=>x.dataset.mid===r.id);
+  if(el){el.scrollIntoView({block:"center",behavior:"smooth"});el.style.outline="2px solid var(--pr)";setTimeout(()=>{el.style.outline=""},1200)}};
+ q.append(who,t);f.append(q);return f;
+}
 
 /* navigation */
 function go(t){
