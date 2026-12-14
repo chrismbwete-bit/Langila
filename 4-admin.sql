@@ -39,5 +39,43 @@ create policy kv_delete on public.kv for delete to authenticated using (public.k
 
 -- 4) Premier administrateur : remplacez l'e-mail par le vôtre (compte déjà créé dans l'application)
 insert into public.kv (collection, id, data)
-select 'admins', id::text, '{}'::jsonb from auth.users where email = 'VOTRE@EMAIL.COM'
+select 'admins', id::text, '{}'::jsonb from auth.users where email = 'chrismbwete@gmail.com'
 on conflict do nothing;
+
+-- 5) Gestion des administrateurs depuis la page admin.html (réservé aux administrateurs)
+create or replace function public.admin_list() returns table(id text, email text)
+language sql stable security definer set search_path = public, auth as $$
+  select k.id, u.email::text from public.kv k
+  left join auth.users u on u.id::text = k.id
+  where k.collection = 'admins' and public.is_admin()
+$$;
+
+create or replace function public.admin_users() returns table(id text, email text, created timestamptz, last_login timestamptz)
+language sql stable security definer set search_path = public, auth as $$
+  select u.id::text, u.email::text, u.created_at, u.last_sign_in_at from auth.users u where public.is_admin()
+$$;
+
+create or replace function public.admin_add(p_email text) returns text
+language plpgsql security definer set search_path = public, auth as $$
+declare v uuid;
+begin
+  if not public.is_admin() then raise exception 'Réservé aux administrateurs'; end if;
+  select id into v from auth.users where lower(email) = lower(trim(p_email));
+  if v is null then raise exception 'Aucun compte avec cet e-mail : la personne doit créer son compte avant'; end if;
+  insert into public.kv (collection, id, data) values ('admins', v::text, '{}'::jsonb) on conflict do nothing;
+  return 'ok';
+end $$;
+
+create or replace function public.admin_remove(p_id text) returns text
+language plpgsql security definer set search_path = public, auth as $$
+begin
+  if not public.is_admin() then raise exception 'Réservé aux administrateurs'; end if;
+  if (select count(*) from public.kv where collection = 'admins') <= 1 then
+    raise exception 'Impossible de retirer le dernier administrateur';
+  end if;
+  delete from public.kv where collection = 'admins' and id = p_id;
+  return 'ok';
+end $$;
+
+revoke all on function public.admin_list(), public.admin_users(), public.admin_add(text), public.admin_remove(text) from public, anon;
+grant execute on function public.admin_list(), public.admin_users(), public.admin_add(text), public.admin_remove(text) to authenticated;
