@@ -81,7 +81,9 @@ header{border-bottom:3px solid var(--rd);margin-bottom:10px}nav{border-top:2px s
   <div class="card">
    <div class="row"><button id="back">←</button><span id="rav"></span><div style="flex:1"><b id="peer"></b><div class="mu" id="peerl"></div></div></div>
    <div class="msgs" id="msgs" style="margin-top:10px"></div>
+   <div class="mu" style="margin-top:6px">↩ Touchez un message pour y répondre.</div>
    <div class="row rb hide" id="recbar"><span style="color:var(--rd)">●</span><b id="tm">0:00</b><div class="wave"><i></i><i></i><i></i><i></i><i></i></div><span style="flex:1"></span><button id="rcx">✕ Annuler</button><button class="p" id="rok">➤ Envoyer</button></div>
+   <div id="rbar" class="row hide" style="margin-top:10px;padding:6px 10px;border-left:3px solid var(--pr);background:var(--bd);border-radius:8px"><div id="rtxt" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div><button id="rx" aria-label="Annuler la réponse">✕</button></div>
    <div class="row" style="margin-top:10px"><label class="mu" style="margin:0;flex:1">Je parle en<select id="sl"></select></label><span style="padding-top:18px">→</span><label class="mu" style="margin:0;flex:1">Envoyer en<select id="tl"></select></label></div>
    <div class="row" style="margin-top:10px"><input type="text" id="txt" placeholder="Message…"><button id="att" aria-label="Joindre">📎</button><button id="vmic" aria-label="Enregistrer">🎤</button><button class="p" id="send">Envoyer</button></div>
    <div id="attm" class="row hide" style="margin-top:8px"><button id="aph">📷 Photo</button><button id="afl">📁 Fichier</button><button id="act">👤 Contact</button><input type="file" id="fin" class="hide"></div>
@@ -409,7 +411,7 @@ function headRoom(p){
  $("rav").textContent="";$("rav").append(avatar(p,"sm"));
 }
 function openRoom(p){
- headRoom(p);openAt=Date.now();pend=[];$("sl").value=prof.lang;$("tl").value="auto";syncMode();
+ headRoom(p);openAt=Date.now();pend=[];$("sl").value=prof.lang;$("tl").value="auto";syncMode();replyTo=null;$("rbar").classList.add("hide");
  peerSeen=0;myRead=0;if(unsubReads)unsubReads();
  unsubReads=db.collection("reads/"+pair(uid,p.id)+"/by").onSnapshot(sn=>{let mx=0;for(const d of sn.docs)if(d.id!==uid)mx=Math.max(mx,(d.data()||{}).ts||0);peerSeen=mx;drawMsgs()});
  $("mslist").classList.add("hide");$("room").classList.remove("hide");$("msgs").textContent="";
@@ -424,12 +426,12 @@ function drawMsgs(){
  const box=$("msgs");box.textContent="";
  const hid=new Set(JSON.parse(lg("tk_hid")||"[]"));const all=curList.concat(pend).filter(m=>!hid.has(m.id));
  for(const m of all){
-  const mine=m.from===uid,d=document.createElement("div");d.className="b"+(mine?" me":"");
+  const mine=m.from===uid,d=document.createElement("div");d.className="b"+(mine?" me":"");d.dataset.mid=m.id;if(!m.pending)d.onclick=ev=>{if(ev.target.closest("button,a,img,audio,input"))return;setReply(m)};
   const main=document.createElement("div"),sub=document.createElement("small");
   const tgt=m.target_lang||m.lang,src=m.source_lang||m.lang,tx=m.translated||m.text,needT=!mine&&!!m.text&&tgt!==prof.lang;
   if(mine&&!m.pending&&tgt!==src)sub.textContent="Envoyé en "+L[tgt][0]+" : "+tx;
   if(!mine&&!needT&&tgt!==src)sub.textContent="Original ("+L[src][0]+") : "+m.text;
-  main.textContent=needT?"Traduction…":(m.voice?"🎤 ":"")+((mine?m.text:tx)||(m.direct?"Message vocal":""));d.append(main);
+  main.textContent=needT?"Traduction…":(m.voice?"🎤 ":"")+((mine?m.text:tx)||(m.direct?"Message vocal":""));d.append(quoteEl(m));d.append(main);
   const acts=document.createElement("div");acts.style.marginTop="4px";
   if(needT){
    tr(tx,tgt,prof.lang).then(x=>{main.textContent=x;sub.textContent="Original ("+L[src][0]+") : "+m.text;
@@ -450,7 +452,7 @@ function drawMsgs(){
 async function sendMsg(text,voice,audio,dur,x){
  if((!text.trim()&&!x)||!peer)return;
  const sl=$("sl").value,tl=$("tl").value==="auto"?(peer.lang||"fr"):$("tl").value;
- const m={from:uid,text:text.trim(),lang:sl,source_lang:sl,target_lang:tl,translated:text.trim(),voice:!!voice,ts:Date.now()};if(audio){m.audio=audio;m.dur=dur;m.hasAudio=true}if(x)Object.assign(m,x);
+ const m={from:uid,text:text.trim(),lang:sl,source_lang:sl,target_lang:tl,translated:text.trim(),voice:!!voice,ts:Date.now()};if(audio){m.audio=audio;m.dur=dur;m.hasAudio=true}if(x)Object.assign(m,x);if(replyTo){m.replyTo=replyTo;replyTo=null;$("rbar").classList.add("hide")}
  const pm={...m,pending:true,id:"p"+m.ts};pend.push(pm);drawMsgs();
  try{
   if(m.text&&sl!==tl)m.translated=await tr(m.text,sl,tl);
@@ -666,6 +668,28 @@ $("stclr").onclick=async()=>{
 };
 stInfo();
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+
+/* ---- réponse à un message ---- */
+let replyTo=null;
+function setReply(m){
+ const inMine=m.from!==uid&&m.target_lang===prof.lang&&m.translated;
+ const txt=(inMine?m.translated:(m.text||"")).slice(0,120);
+ replyTo={id:m.id,from:m.from,text:txt,lang:inMine?prof.lang:(m.source_lang||m.lang),kind:m.kind||(m.direct&&!m.text?"voice":"")};
+ const r=$("rtxt");r.textContent="";const b=document.createElement("b");b.textContent=(m.from===uid?"Vous":(peer.dname||peer.pseudo))+" ";
+ r.append("↩ ",b,txt||KL[replyTo.kind]||"");$("rbar").classList.remove("hide");$("txt").focus();
+}
+$("rx").onclick=()=>{replyTo=null;$("rbar").classList.add("hide")};
+function quoteEl(m){
+ const f=document.createDocumentFragment();if(!m.replyTo)return f;const r=m.replyTo;
+ const q=document.createElement("div");q.style.cssText="border-left:3px solid var(--pr);padding:4px 8px;margin-bottom:6px;background:#0002;border-radius:6px;cursor:pointer;font-size:13px";
+ const who=document.createElement("b");who.textContent=r.from===uid?"Vous":((peer&&(peer.dname||peer.pseudo))||"Contact");
+ const t=document.createElement("div");t.style.cssText="white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
+ if(!r.text)t.textContent=KL[r.kind]||"";
+ else{t.textContent=r.text;if(r.lang&&r.lang!==prof.lang)tr(r.text,r.lang,prof.lang).then(x=>{t.textContent=x}).catch(()=>{})}
+ q.onclick=ev=>{ev.stopPropagation();const el=[...document.querySelectorAll("#msgs [data-mid]")].find(x=>x.dataset.mid===r.id);
+  if(el){el.scrollIntoView({block:"center",behavior:"smooth"});el.style.outline="2px solid var(--pr)";setTimeout(()=>{el.style.outline=""},1200)}};
+ q.append(who,t);f.append(q);return f;
+}
 
 /* navigation */
 function go(t){
