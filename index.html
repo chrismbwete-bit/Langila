@@ -229,8 +229,7 @@ $("tl").add(new Option("Auto (langue du destinataire)","auto"));for(const k in L
  try{db=await claude.use("db")}catch(e){}
  try{user=await claude.use("user");uid=user?await user.id():null}catch(e){}
  if(!sample)$("stat").textContent="La traduction n’est pas disponible dans cette vue.";
- try{isAdm=!!user&&!!(await user.isOwner()||(user.canEdit?await user.canEdit():false))}catch(e){}
- if(isAdm&&db)adminInit();
+
  if(db&&uid){db.collection("languages").onSnapshot(sn=>addLangs(sn.docs.map(d=>d.data())));loadProfile()}else showGuest();
 })();
 function showGuest(){$("msguest").classList.toggle("hide",!!prof);$("mslist").classList.toggle("hide",!prof)}
@@ -535,68 +534,6 @@ $("bugbtn").onclick=async()=>{
  try{await db.collection("bugs").add({uid,pseudo:prof?prof.pseudo:"",msg:m.slice(0,1000),ua:navigator.userAgent.slice(0,200),ts:Date.now(),status:"open"});$("bugtxt").value="";$("bugst").textContent="Merci, signalement envoyé."}
  catch(e){$("bugst").textContent="Envoi impossible."}
 };
-
-/* ---- administration (visible seulement pour l’administrateur) ---- */
-let isAdm=false,aU=[],aB=[],aL=[],aConf="";
-const afmt=t=>t?new Date(t).toLocaleString("fr-FR"):"–";
-function ah(t,p,...k){const e=document.createElement(t);Object.assign(e,p||{});for(const x of k)e.append(x);return e}
-function adminInit(){
- const sec=document.createElement("section");sec.id="tab-ad";sec.className="hide";
- sec.innerHTML=`<div class="card"><b>Administration</b>
- <div class="row" style="margin-top:8px"><div style="flex:1"><b id="as1">–</b><div class="mu">Utilisateurs</div></div><div style="flex:1"><b id="as2">–</b><div class="mu">En ligne</div></div><div style="flex:1"><b id="as3">–</b><div class="mu">Bugs ouverts</div></div><div style="flex:1"><b id="as4">–</b><div class="mu">Langues</div></div></div></div>
- <div class="row card" style="padding:8px"><button class="p" data-a="u" style="flex:1">Utilisateurs</button><button data-a="b" style="flex:1">Bugs</button><button data-a="l" style="flex:1">Langues</button></div>
- <div class="card" id="ad-u"><input type="search" id="aq" placeholder="Rechercher un utilisateur…"><div id="aul"></div></div>
- <div class="card hide" id="ad-b"><select id="abf"><option value="open">Ouverts</option><option value="done">Résolus</option><option value="all">Tous</option></select><div id="abl"></div></div>
- <div class="card hide" id="ad-l"><b>Ajouter une langue</b>
- <input type="text" id="alc" placeholder="Code (ex. tsh)" maxlength="8" style="margin-top:8px">
- <input type="text" id="aln" placeholder="Nom affiché (ex. Tshiluba)" style="margin-top:8px">
- <input type="text" id="ala" placeholder="Nom pour l’IA (facultatif)" style="margin-top:8px">
- <input type="text" id="als" placeholder="Code vocal, ex. sw-KE (facultatif)" style="margin-top:8px">
- <button class="p" id="alsv" style="width:100%;margin-top:8px">Ajouter / mettre à jour</button><div class="mu" id="alm"></div><div id="all"></div></div>`;
- $("app").append(sec);
- const nb=ah("button",{innerHTML:"🛠<br>Admin"});nb.dataset.t="ad";nb.onclick=()=>go("ad");document.querySelector("nav").append(nb);
- sec.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{
-  sec.querySelectorAll("[data-a]").forEach(x=>x.classList.toggle("p",x===b));
-  for(const t of["u","b","l"])$("ad-"+t).classList.toggle("hide",t!==b.dataset.a);
- });
- db.collection("profiles").onSnapshot(s=>{aU=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.seen||0)-(a.seen||0));aDraw()});
- db.collection("bugs").onSnapshot(s=>{aB=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.ts||0)-(a.ts||0));aDraw()});
- db.collection("languages").onSnapshot(s=>{aL=s.docs.map(d=>({id:d.id,...d.data()}));aDraw()});
- $("aq").oninput=aDraw;$("abf").onchange=aDraw;
- $("alsv").onclick=async()=>{
-  const code=$("alc").value.trim().toLowerCase().replace(/[^a-z0-9-]/g,""),name=$("aln").value.trim();
-  if(!code||!name){$("alm").textContent="Code et nom obligatoires.";return}
-  try{await db.collection("languages").doc(code).set({code,name,ai:$("ala").value.trim()||name,speech:$("als").value.trim()});
-   $("alm").textContent="Langue enregistrée.";["alc","aln","ala","als"].forEach(i=>$(i).value="")}
-  catch(e){$("alm").textContent="Action refusée : réservée à l’administrateur."}
- };
-}
-function aDel(c,id,btn){
- if(aConf!==c+id){aConf=c+id;btn.textContent="Confirmer ?";return}
- aConf="";db.collection(c).doc(id).delete().catch(()=>alert("Action refusée."));
-}
-function aDraw(){
- if(!$("as1"))return;
- $("as1").textContent=aU.length;$("as2").textContent=aU.filter(u=>online(u)).length;
- $("as3").textContent=aB.filter(b=>b.status!=="done").length;$("as4").textContent=aL.length;
- const q=$("aq").value.toLowerCase(),ul=$("aul");ul.textContent="";
- for(const u of aU.filter(u=>((u.pseudo||"")+(u.dname||"")).toLowerCase().includes(q))){
-  const x=ah("button",{textContent:"Supprimer",style:"color:var(--rd)"});x.onclick=()=>aDel("profiles",u.id,x);
-  ul.append(ah("div",{className:"ct",style:"cursor:default"},dotEl(u),ah("div",{className:"mid"},ah("b",{textContent:u.dname||u.pseudo||"?"}),ah("div",{className:"mu",textContent:"@"+(u.pseudo||"")+" · "+((L[u.lang]||["?"])[0])+" · vu "+afmt(u.seen)})),x));
- }
- if(!ul.children.length)ul.append(ah("div",{className:"mu",textContent:"Aucun utilisateur."}));
- const f=$("abf").value,bl=$("abl");bl.textContent="";
- for(const b of aB.filter(b=>f==="all"||(f==="done")===(b.status==="done"))){
-  const done=b.status==="done";
-  const st=ah("button",{textContent:done?"Rouvrir":"✓ Résolu"});st.onclick=()=>db.collection("bugs").doc(b.id).update({status:done?"open":"done"}).catch(()=>alert("Action refusée."));
-  const x=ah("button",{textContent:"Supprimer",style:"color:var(--rd)"});x.onclick=()=>aDel("bugs",b.id,x);
-  bl.append(ah("div",{className:"ct",style:"cursor:default;display:block"},ah("div",{className:"mu",textContent:afmt(b.ts)+" · @"+(b.pseudo||"anonyme")+" · "+(done?"résolu":"ouvert")}),ah("div",{textContent:b.msg||"",style:"white-space:pre-wrap;margin:4px 0"}),ah("div",{className:"mu",textContent:b.ua||""}),ah("div",{className:"row",style:"margin-top:6px"},st,x)));
- }
- if(!bl.children.length)bl.append(ah("div",{className:"mu",textContent:"Aucun bug dans cette vue."}));
- const ll=$("all");ll.textContent="";
- for(const l of aL){const x=ah("button",{textContent:"Retirer",style:"color:var(--rd)"});x.onclick=()=>aDel("languages",l.id,x);
-  ll.append(ah("div",{className:"ct",style:"cursor:default"},ah("div",{className:"mid"},ah("b",{textContent:l.name+" ("+l.code+")"}),ah("div",{className:"mu",textContent:"IA : "+(l.ai||l.name)+" · voix : "+(l.speech||"non")})),x))}
-}
 
 /* ---- alerte de réception + suppression de messages ---- */
 let actx=null;
